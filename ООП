@@ -1,0 +1,420 @@
+import json
+import math
+import random
+import string
+from datetime import datetime, date
+
+
+class Account:
+    def __init__(self, surname, number, percent, open_date, amount):
+        self.surname = surname
+        self.number = number
+        self.percent = percent
+        self.open_date = open_date
+        self.amount = amount
+
+    def change_owner(self, new_surname):
+        self.surname = new_surname
+
+    def withdraw(self, summa):
+        if summa <= self.amount:
+            self.amount -= summa
+            return True
+        return False
+
+    def deposit(self, summa):
+        self.amount += summa
+
+    def add_percent(self):
+        self.amount += self.amount * self.percent / 100
+
+    def to_dollars(self, rate=90):
+        return self.amount / rate
+
+    def __str__(self):
+        return f"Владелец: {self.surname}, Счет: {self.number}, Процент: {self.percent}%, Открыт: {self.open_date}, Сумма: {self.amount} руб."
+
+
+class QuadraticEquation:
+    def __init__(self, a, b, c):
+        self.a = a
+        self.b = b
+        self.c = c
+
+    def solve(self):
+        if self.a == 0:
+            if self.b == 0:
+                return "Нет решений"
+            return f"x = {-self.c / self.b}"
+        d = self.b ** 2 - 4 * self.a * self.c
+        if d < 0:
+            return "Корней нет"
+        if d == 0:
+            return f"x = {-self.b / (2 * self.a)}"
+        x1 = (-self.b + math.sqrt(d)) / (2 * self.a)
+        x2 = (-self.b - math.sqrt(d)) / (2 * self.a)
+        return f"x1 = {x1}, x2 = {x2}"
+
+    def __str__(self):
+        return f"{self.a}x^2 + {self.b}x + {self.c} = 0"
+
+
+class Complex:
+    def __init__(self, real, imag):
+        self.real = real
+        self.imag = imag
+
+    def __add__(self, other):
+        return Complex(self.real + other.real, self.imag + other.imag)
+
+    def __sub__(self, other):
+        return Complex(self.real - other.real, self.imag - other.imag)
+
+    def __mul__(self, other):
+        return Complex(
+            self.real * other.real - self.imag * other.imag,
+            self.real * other.imag + self.imag * other.real
+        )
+
+    def __str__(self):
+        if self.imag >= 0:
+            return f"{self.real} + {self.imag}i"
+        return f"{self.real} - {abs(self.imag)}i"
+
+
+class Vector3D:
+    def __init__(self, x, y, z):
+        self.x = x
+        self.y = y
+        self.z = z
+
+    def __add__(self, other):
+        return Vector3D(self.x + other.x, self.y + other.y, self.z + other.z)
+
+    def __sub__(self, other):
+        return Vector3D(self.x - other.x, self.y - other.y, self.z - other.z)
+
+    def scalar(self, other):
+        return self.x * other.x + self.y * other.y + self.z * other.z
+
+    def length(self):
+        return math.sqrt(self.x ** 2 + self.y ** 2 + self.z ** 2)
+
+    def angle(self, other):
+        cos = self.scalar(other) / (self.length() * other.length())
+        cos = max(-1, min(1, cos))
+        return math.degrees(math.acos(cos))
+
+    def __str__(self):
+        return f"({self.x}, {self.y}, {self.z})"
+
+
+class Password:
+    @staticmethod
+    def generate(length=12):
+        chars = string.ascii_letters + string.digits
+        return "".join(random.choice(chars) for _ in range(length))
+
+    @staticmethod
+    def is_safe(password):
+        if len(password) < 10:
+            return False
+        has_lower = any(c.islower() for c in password)
+        has_upper = any(c.isupper() for c in password)
+        has_digit = any(c.isdigit() for c in password)
+        return has_lower and has_upper and has_digit
+
+
+class Shape:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def move(self, dx, dy):
+        self.x += dx
+        self.y += dy
+
+    def area(self):
+        raise NotImplementedError
+
+
+class Circle(Shape):
+    def __init__(self, x, y, r):
+        super().__init__(x, y)
+        self.r = r
+
+    def resize(self, k):
+        self.r *= k
+
+    def area(self):
+        return math.pi * self.r ** 2
+
+
+class Square(Shape):
+    def __init__(self, x, y, side):
+        super().__init__(x, y)
+        self.side = side
+
+    def resize(self, k):
+        self.side *= k
+
+    def area(self):
+        return self.side ** 2
+
+
+class Rectangle(Shape):
+    def __init__(self, x, y, w, h):
+        super().__init__(x, y)
+        self.w = w
+        self.h = h
+
+    def resize(self, k):
+        self.w *= k
+        self.h *= k
+
+    def area(self):
+        return self.w * self.h
+
+
+class Product:
+    def __init__(self, name, price):
+        self.name = name
+        self.price = price
+
+    def __str__(self):
+        return f"{self.name}: {self.price} руб."
+
+
+class Food(Product):
+    def __init__(self, name, price, weight):
+        super().__init__(name, price)
+        self.weight = weight
+
+
+class Electronics(Product):
+    def __init__(self, name, price, warranty):
+        super().__init__(name, price)
+        self.warranty = warranty
+
+
+class Clothes(Product):
+    def __init__(self, name, price, size):
+        super().__init__(name, price)
+        self.size = size
+
+
+class ProductGroup:
+    def __init__(self):
+        self.items = []
+
+    def add(self, product):
+        self.items.append(product)
+
+    def total_cost(self):
+        return sum(p.price for p in self.items)
+
+    def __str__(self):
+        return "\n".join(str(p) for p in self.items) + f"\nИтого: {self.total_cost()} руб."
+
+
+class Student:
+    def __init__(self, id_, surname, name, patronymic, birth_date,
+                 address, phone, faculty, course, group, avg_grade):
+        self.id = id_
+        self.surname = surname
+        self.name = name
+        self.patronymic = patronymic
+        self.birth_date = birth_date
+        self.address = address
+        self.phone = phone
+        self.faculty = faculty
+        self.course = course
+        self.group = group
+        self.avg_grade = avg_grade
+
+    def scholarship(self):
+        if self.avg_grade >= 4.5:
+            return 5000
+        if self.avg_grade >= 4.0:
+            return 3000
+        if self.avg_grade >= 3.5:
+            return 1500
+        return 0
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "surname": self.surname,
+            "name": self.name,
+            "patronymic": self.patronymic,
+            "birth_date": self.birth_date,
+            "address": self.address,
+            "phone": self.phone,
+            "faculty": self.faculty,
+            "course": self.course,
+            "group": self.group,
+            "avg_grade": self.avg_grade
+        }
+
+    @staticmethod
+    def from_dict(d):
+        return Student(
+            d["id"], d["surname"], d["name"], d["patronymic"],
+            d["birth_date"], d["address"], d["phone"],
+            d["faculty"], d["course"], d["group"], d["avg_grade"]
+        )
+
+    def __str__(self):
+        return f"{self.surname} {self.name} {self.patronymic}, {self.faculty}, курс {self.course}, группа {self.group}, ср.балл {self.avg_grade}"
+
+
+def save_students(students, filename):
+    with open(filename, "w", encoding="utf-8") as f:
+        json.dump([s.to_dict() for s in students], f, ensure_ascii=False, indent=2)
+
+
+def load_students(filename):
+    with open(filename, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    return [Student.from_dict(d) for d in data]
+
+
+def task1():
+    print("\n=== Задание 1: Банковский счет ===")
+    acc = Account("Иванов", "12345", 5, "01.01.2024", 10000)
+    print(acc)
+    acc.change_owner("Петров")
+    print("После смены владельца:", acc)
+    acc.deposit(5000)
+    print("После пополнения:", acc.amount)
+    acc.withdraw(3000)
+    print("После снятия:", acc.amount)
+    acc.add_percent()
+    print("После начисления процентов:", acc.amount)
+    print(f"В долларах: {acc.to_dollars():.2f}")
+
+
+def task2():
+    print("\n=== Задание 2: Квадратное уравнение ===")
+    eq = QuadraticEquation(1, -5, 6)
+    print(eq)
+    print("Решение:", eq.solve())
+    eq2 = QuadraticEquation(1, 2, 1)
+    print(eq2)
+    print("Решение:", eq2.solve())
+    eq3 = QuadraticEquation(1, 0, 1)
+    print(eq3)
+    print("Решение:", eq3.solve())
+
+
+def task3():
+    print("\n=== Задание 3: Комплексные числа ===")
+    a = Complex(3, 4)
+    b = Complex(1, -2)
+    print(f"a = {a}, b = {b}")
+    print(f"a + b = {a + b}")
+    print(f"a - b = {a - b}")
+    print(f"a * b = {a * b}")
+
+
+def task4():
+    print("\n=== Задание 4: Векторы ===")
+    v1 = Vector3D(1, 2, 3)
+    v2 = Vector3D(4, 5, 6)
+    print(f"v1 = {v1}, v2 = {v2}")
+    print(f"v1 + v2 = {v1 + v2}")
+    print(f"v1 - v2 = {v1 - v2}")
+    print(f"Скалярное произведение: {v1.scalar(v2)}")
+    print(f"Длина v1: {v1.length():.3f}")
+    print(f"Угол между: {v1.angle(v2):.2f}°")
+
+
+def task5():
+    print("\n=== Задание 5: Пароли ===")
+    pwd = Password.generate()
+    print(f"Сгенерированный пароль: {pwd}")
+    print(f"Безопасный? {Password.is_safe(pwd)}")
+    print(f"'abc123' безопасный? {Password.is_safe('abc123')}")
+    print(f"'Abcdef1234' безопасный? {Password.is_safe('Abcdef1234')}")
+
+
+def task6():
+    print("\n=== Задание 6: Геометрические фигуры ===")
+    circle = Circle(0, 0, 5)
+    square = Square(1, 1, 4)
+    rect = Rectangle(2, 2, 3, 6)
+    for shape in [circle, square, rect]:
+        print(f"{shape.__class__.__name__}: площадь = {shape.area():.2f}")
+    circle.move(10, 20)
+    circle.resize(2)
+    print(f"Круг после перемещения и увеличения: центр ({circle.x}, {circle.y}), радиус {circle.r}, площадь {circle.area():.2f}")
+
+
+def task7():
+    print("\n=== Задание 7: Магазин ===")
+    group = ProductGroup()
+    group.add(Food("Хлеб", 50, 0.5))
+    group.add(Electronics("Телефон", 15000, 12))
+    group.add(Clothes("Футболка", 800, "M"))
+    print(group)
+
+
+def task8():
+    print("\n=== Задание 8: Студенты ===")
+    students = [
+        Student(1, "Иванов", "Иван", "Иванович", "2003-05-10",
+                "ул. Ленина 1", "+79990001111", "ИТ", 2, "ИТ-21", 4.6),
+        Student(2, "Петров", "Петр", "Петрович", "2002-03-15",
+                "ул. Мира 5", "+79990002222", "ИТ", 2, "ИТ-21", 4.2),
+        Student(3, "Сидоров", "Сидор", "Сидорович", "2004-07-20",
+                "ул. Гагарина 3", "+79990003333", "Экономика", 1, "ЭК-11", 3.8),
+        Student(4, "Кузнецов", "Алексей", "Андреевич", "2003-11-01",
+                "ул. Пушкина 7", "+79990004444", "ИТ", 3, "ИТ-31", 4.9),
+        Student(5, "Смирнова", "Анна", "Сергеевна", "2002-01-25",
+                "ул. Чехова 2", "+79990005555", "Экономика", 2, "ЭК-21", 4.1),
+    ]
+
+    print("Список студентов факультета ИТ:")
+    for s in students:
+        if s.faculty == "ИТ":
+            print(" ", s)
+
+    print("\nСписки по факультетам и курсам:")
+    groups = {}
+    for s in students:
+        groups.setdefault((s.faculty, s.course), []).append(s)
+    for (faculty, course), lst in groups.items():
+        print(f"  {faculty}, курс {course}:")
+        for s in lst:
+            print("   ", s)
+
+    print("\nСтуденты, родившиеся после 2003 года:")
+    for s in students:
+        if s.birth_date > "2003-12-31":
+            print(" ", s)
+
+    print("\nСтуденты группы ИТ-21:")
+    for s in students:
+        if s.group == "ИТ-21":
+            print(" ", s)
+
+    print("\nСтипендии:")
+    for s in students:
+        print(f"  {s.surname}: {s.scholarship()} руб.")
+
+    save_students(students, "students.json")
+    print("\nДанные сохранены в students.json")
+
+    loaded = load_students("students.json")
+    print(f"Загружено студентов из файла: {len(loaded)}")
+
+
+if __name__ == "__main__":
+    task1()
+    task2()
+    task3()
+    task4()
+    task5()
+    task6()
+    task7()
+    task8()
