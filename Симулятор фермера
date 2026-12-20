@@ -1,0 +1,406 @@
+import random
+
+class Animal:
+    def __init__(self, name, price, adult_days, product_name, product_price):
+        self.name = name
+        self.price = price
+        self.adult_days = adult_days
+        self.age = 0
+        self.adult = False
+        self.fed = False
+        self.product_name = product_name
+        self.product_price = product_price
+        self.has_product = False
+
+    def feed(self):
+        if not self.fed:
+            self.fed = True
+            return True
+        return False
+
+    def next_day(self):
+        if self.fed:
+            self.age += 1
+            if not self.adult and self.age >= self.adult_days:
+                self.adult = True
+            if self.adult:
+                self.has_product = True
+            self.fed = False
+
+    def collect(self):
+        if self.has_product:
+            self.has_product = False
+            return self.product_name
+        return None
+
+
+class Chicken(Animal):
+    def __init__(self):
+        super().__init__("Курица", 20, 2, "Яйцо", 5)
+
+
+class Cow(Animal):
+    def __init__(self):
+        super().__init__("Корова", 50, 3, "Молоко", 15)
+
+
+class Sheep(Animal):
+    def __init__(self):
+        super().__init__("Овца", 35, 3, "Шерсть", 10)
+
+
+class Crop:
+    def __init__(self, name, seed_price, grow_days, harvest_price):
+        self.name = name
+        self.seed_price = seed_price
+        self.grow_days = grow_days
+        self.age = 0
+        self.watered = False
+        self.mature = False
+        self.harvest_price = harvest_price
+
+    def water(self):
+        if not self.watered:
+            self.watered = True
+            return True
+        return False
+
+    def next_day(self):
+        if self.watered and not self.mature:
+            self.age += 1
+            if self.age >= self.grow_days:
+                self.mature = True
+            self.watered = False
+
+    def harvest(self):
+        if self.mature:
+            self.mature = False
+            self.age = 0
+            return True
+        return False
+
+
+class Wheat(Crop):
+    def __init__(self):
+        super().__init__("Пшеница", 5, 2, 15)
+
+
+class Corn(Crop):
+    def __init__(self):
+        super().__init__("Кукуруза", 8, 3, 25)
+
+
+class Potato(Crop):
+    def __init__(self):
+        super().__init__("Картошка", 6, 3, 20)
+
+
+class Farm:
+    def __init__(self):
+        self.money = 100
+        self.animals = [Chicken()]
+        self.max_animals = 3
+        self.fields = [None] * 5
+        self.max_fields = 5
+        self.seeds = {"Пшеница": 2}
+        self.harvest = {}
+        self.products = {}
+        self.day = 1
+        self.actions = 0
+        self.max_actions = 3
+
+    def show_status(self):
+        print(f"\n=== День {self.day} ===")
+        print(f"Монеты: {self.money}")
+        print(f"Действий до ночи: {self.max_actions - self.actions}")
+
+        print(f"Животные ({len(self.animals)}/{self.max_animals}):")
+        for animal in self.animals:
+            status = "взрослая" if animal.adult else f"детеныш ({animal.age}/{animal.adult_days})"
+            prod = " [есть продукт]" if animal.has_product else ""
+            fed = " [покормлена]" if animal.fed else " [голодна]"
+            print(f"  - {animal.name}: {status}{prod}{fed}")
+
+        print(f"Поля ({sum(1 for f in self.fields if f is not None)}/{self.max_fields}):")
+        for i, crop in enumerate(self.fields):
+            if crop is None:
+                print(f"  - Поле {i+1}: пусто")
+            else:
+                status = "созрело" if crop.mature else f"рост ({crop.age}/{crop.grow_days})"
+                watered = " [полито]" if crop.watered else " [не полито]"
+                print(f"  - Поле {i+1}: {crop.name} - {status}{watered}")
+
+        print(f"Семена: {self.seeds if self.seeds else 'нет'}")
+        print(f"Урожай: {self.harvest if self.harvest else 'нет'}")
+        print(f"Продукты: {self.products if self.products else 'нет'}")
+        print()
+
+    def buy_animal(self):
+        print("Доступные животные:")
+        print(f"1. Курица - {Chicken().price} монет")
+        print(f"2. Корова - {Cow().price} монет")
+        print(f"3. Овца - {Sheep().price} монет")
+        choice = input("Выберите: ")
+
+        if choice == "1":
+            animal = Chicken()
+        elif choice == "2":
+            animal = Cow()
+        elif choice == "3":
+            animal = Sheep()
+        else:
+            print("Неверный выбор")
+            return False
+
+        if len(self.animals) >= self.max_animals:
+            print("Нет свободных мест для животных!")
+            return False
+        if self.money < animal.price:
+            print("Недостаточно денег!")
+            return False
+
+        self.money -= animal.price
+        self.animals.append(animal)
+        print(f"Куплена {animal.name}!")
+        return True
+
+    def buy_seed(self):
+        print("Доступные семена:")
+        print(f"1. Пшеница - {Wheat().seed_price} монет")
+        print(f"2. Кукуруза - {Corn().seed_price} монет")
+        print(f"3. Картошка - {Potato().seed_price} монет")
+        choice = input("Выберите: ")
+
+        if choice == "1":
+            crop = Wheat()
+        elif choice == "2":
+            crop = Corn()
+        elif choice == "3":
+            crop = Potato()
+        else:
+            print("Неверный выбор")
+            return False
+
+        if self.money < crop.seed_price:
+            print("Недостаточно денег!")
+            return False
+
+        self.money -= crop.seed_price
+        self.seeds[crop.name] = self.seeds.get(crop.name, 0) + 1
+        print(f"Куплено семя {crop.name}!")
+        return True
+
+    def plant(self):
+        if not self.seeds:
+            print("Нет семян!")
+            return False
+
+        free_index = None
+        for i, field in enumerate(self.fields):
+            if field is None:
+                free_index = i
+                break
+
+        if free_index is None:
+            print("Нет свободных полей!")
+            return False
+
+        print("Доступные семена:")
+        seed_list = list(self.seeds.items())
+        for i, (name, count) in enumerate(seed_list, 1):
+            print(f"{i}. {name} (x{count})")
+
+        choice = input("Выберите семя для посадки: ")
+        try:
+            idx = int(choice) - 1
+            name, count = seed_list[idx]
+        except (ValueError, IndexError):
+            print("Неверный выбор")
+            return False
+
+        if name == "Пшеница":
+            crop = Wheat()
+        elif name == "Кукуруза":
+            crop = Corn()
+        elif name == "Картошка":
+            crop = Potato()
+        else:
+            return False
+
+        self.fields[free_index] = crop
+        self.seeds[name] -= 1
+        if self.seeds[name] == 0:
+            del self.seeds[name]
+
+        print(f"Посажена {name} на поле {free_index+1}!")
+        return True
+
+    def feed_animals(self):
+        fed_count = 0
+        for animal in self.animals:
+            if animal.feed():
+                fed_count += 1
+        if fed_count == 0:
+            print("Все животные уже покормлены!")
+            return False
+        print(f"Покормлено животных: {fed_count}")
+        return True
+
+    def water_crops(self):
+        watered_count = 0
+        for crop in self.fields:
+            if crop is not None and crop.water():
+                watered_count += 1
+        if watered_count == 0:
+            print("Все растения уже политы или полей нет!")
+            return False
+        print(f"Полито растений: {watered_count}")
+        return True
+
+    def collect_products(self):
+        collected = 0
+        for animal in self.animals:
+            product = animal.collect()
+            if product:
+                self.products[product] = self.products.get(product, 0) + 1
+                collected += 1
+        if collected == 0:
+            print("Нет готовых продуктов!")
+            return False
+        print(f"Собрано продуктов: {collected}")
+        return True
+
+    def harvest_crops(self):
+        collected = 0
+        for i, crop in enumerate(self.fields):
+            if crop is not None and crop.harvest():
+                self.harvest[crop.name] = self.harvest.get(crop.name, 0) + 1
+                self.fields[i] = None
+                collected += 1
+        if collected == 0:
+            print("Нет созревшего урожая!")
+            return False
+        print(f"Собрано урожая: {collected}")
+        return True
+
+    def sell_all(self):
+        total = 0
+        harvest_prices = {"Пшеница": 15, "Кукуруза": 25, "Картошка": 20}
+        product_prices = {"Яйцо": 5, "Молоко": 15, "Шерсть": 10}
+
+        for name, count in self.harvest.items():
+            total += harvest_prices.get(name, 0) * count
+        for name, count in self.products.items():
+            total += product_prices.get(name, 0) * count
+
+        if total == 0:
+            print("Нечего продавать!")
+            return False
+
+        self.money += total
+        self.harvest = {}
+        self.products = {}
+        print(f"Продано всё за {total} монет! Баланс: {self.money}")
+        return True
+
+    def upgrade(self):
+        print(f"1. Купить поле (50 монет) - сейчас {self.max_fields}")
+        print(f"2. Купить место для животного (40 монет) - сейчас {self.max_animals}")
+        choice = input("Выберите: ")
+
+        if choice == "1":
+            if self.money < 50:
+                print("Недостаточно денег!")
+                return False
+            self.money -= 50
+            self.max_fields += 1
+            self.fields.append(None)
+            print(f"Куплено поле! Теперь полей: {self.max_fields}")
+            return True
+
+        elif choice == "2":
+            if self.money < 40:
+                print("Недостаточно денег!")
+                return False
+            self.money -= 40
+            self.max_animals += 1
+            print(f"Куплено место! Теперь мест: {self.max_animals}")
+            return True
+
+        else:
+            print("Неверный выбор")
+            return False
+
+    def do_action(self):
+        self.actions += 1
+        if self.actions >= self.max_actions:
+            self.night()
+
+    def night(self):
+        print("\n--- Наступает ночь ---")
+        for animal in self.animals:
+            animal.next_day()
+        for crop in self.fields:
+            if crop is not None:
+                crop.next_day()
+        self.day += 1
+        self.actions = 0
+        print(f"--- Наступил день {self.day} ---\n")
+
+
+def main():
+    farm = Farm()
+    print("=== Симулятор фермера ===")
+    print("Цель: заработать 100000 монет!")
+
+    while True:
+        farm.show_status()
+        print("1. Купить животное")
+        print("2. Купить семена")
+        print("3. Посадить семена")
+        print("4. Покормить животных")
+        print("5. Полить растения")
+        print("6. Собрать продукты")
+        print("7. Собрать урожай")
+        print("8. Продать всё")
+        print("9. Улучшить ферму")
+        print("0. Выход")
+
+        choice = input("Выберите действие: ")
+        success = False
+
+        if choice == "1":
+            success = farm.buy_animal()
+        elif choice == "2":
+            success = farm.buy_seed()
+        elif choice == "3":
+            success = farm.plant()
+        elif choice == "4":
+            success = farm.feed_animals()
+        elif choice == "5":
+            success = farm.water_crops()
+        elif choice == "6":
+            success = farm.collect_products()
+        elif choice == "7":
+            success = farm.harvest_crops()
+        elif choice == "8":
+            success = farm.sell_all()
+        elif choice == "9":
+            success = farm.upgrade()
+        elif choice == "0":
+            print("Игра завершена.")
+            break
+        else:
+            print("Неверный выбор")
+            continue
+
+        if success:
+            farm.do_action()
+
+        if farm.money >= 100000:
+            print("ПОБЕДА! Вы заработали 100000 монет!")
+            break
+
+
+if __name__ == "__main__":
+    main()
