@@ -1,0 +1,314 @@
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from scipy.spatial import distance
+
+
+class Metric:
+    @staticmethod
+    def _vector(x):
+        x = np.asarray(x, dtype=float)
+        if x.ndim != 1 or x.size == 0:
+            raise ValueError("Ожидается непустой одномерный массив")
+        if not np.all(np.isfinite(x)):
+            raise ValueError("Координаты должны быть конечными")
+        return x
+
+    @staticmethod
+    def _pair(x, y):
+        x = Metric._vector(x)
+        y = Metric._vector(y)
+        if x.shape != y.shape:
+            raise ValueError("Размерности векторов должны совпадать")
+        return x, y
+
+    @staticmethod
+    def norm_l1(x):
+        x = Metric._vector(x)
+        return float(np.sum(np.abs(x)))
+
+    @staticmethod
+    def norm_l2(x):
+        x = Metric._vector(x)
+        return float(np.sqrt(np.sum(x ** 2)))
+
+    @staticmethod
+    def norm_linf(x):
+        x = Metric._vector(x)
+        return float(np.max(np.abs(x)))
+
+    @staticmethod
+    def euclidean(x, y):
+        x, y = Metric._pair(x, y)
+        return float(np.sqrt(np.sum((x - y) ** 2)))
+
+    @staticmethod
+    def manhattan(x, y):
+        x, y = Metric._pair(x, y)
+        return float(np.sum(np.abs(x - y)))
+
+    @staticmethod
+    def chebyshev(x, y):
+        x, y = Metric._pair(x, y)
+        return float(np.max(np.abs(x - y)))
+
+    @staticmethod
+    def minkowski(x, y, p=3):
+        x, y = Metric._pair(x, y)
+        if not np.isfinite(p) or p < 1:
+            raise ValueError("p должно быть конечным и >= 1")
+        return float(np.sum(np.abs(x - y) ** p) ** (1.0 / p))
+
+    @staticmethod
+    def cosine(x, y):
+        x, y = Metric._pair(x, y)
+        nx = np.sqrt(np.sum(x ** 2))
+        ny = np.sqrt(np.sum(y ** 2))
+        if nx == 0 or ny == 0:
+            raise ValueError("Нулевые векторы недопустимы")
+        similarity = float(np.sum(x * y) / (nx * ny))
+        similarity = np.clip(similarity, -1.0, 1.0)
+        return float(1.0 - similarity)
+
+
+print("=== Задание 1. Нормы ===")
+vectors = {
+    "a": np.array([3., -4.]),
+    "b": np.array([1., 1., 1., 1.]),
+    "c": np.array([0., 0., 0., 0.]),
+}
+rows = []
+for name, v in vectors.items():
+    rows.append({
+        "Вектор": name,
+        "L1": Metric.norm_l1(v),
+        "L2": Metric.norm_l2(v),
+        "Linf": Metric.norm_linf(v),
+        "L1_np": np.linalg.norm(v, 1),
+        "L2_np": np.linalg.norm(v, 2),
+        "Linf_np": np.linalg.norm(v, np.inf),
+    })
+print(pd.DataFrame(rows).to_string(index=False))
+print("Нормы различаются, т.к. по-разному агрегируют координаты.")
+print("Ненулевой вектор с нулевой нормой невозможен (положительная определённость).")
+print("При умножении на -3: ||-3x|| = 3||x|| — норма растёт в 3 раза.")
+
+
+print("\n=== Задание 2. Нормы и ошибки регрессии ===")
+y_true = np.array([3.0, 5.0, 2.0, 7.0])
+y_pred = np.array([2.5, 4.0, 2.5, 8.0])
+r = y_true - y_pred
+m = len(r)
+
+l1 = Metric.norm_l1(r)
+l2 = Metric.norm_l2(r)
+linf = Metric.norm_linf(r)
+print(f"r = {r}")
+print(f"||r||_1 = {l1}, ||r||_2 = {l2}, ||r||_inf = {linf}")
+print(f"MAE  = {l1/m:.4f}  (прямо: {np.mean(np.abs(r)):.4f})")
+print(f"MSE  = {l2**2/m:.4f}  (прямо: {np.mean(r**2):.4f})")
+print(f"RMSE = {l2/np.sqrt(m):.4f}  (прямо: {np.sqrt(np.mean(r**2)):.4f})")
+
+r_perm = r[np.array([2, 0, 3, 1])]
+print(f"После перестановки: L1={Metric.norm_l1(r_perm)}, "
+      f"L2={Metric.norm_l2(r_perm):.4f}, Linf={Metric.norm_linf(r_perm)}")
+print("Нормы не изменились: они не хранят привязку ошибок к объектам.")
+
+
+print("\n=== Задание 3. Проверка Metric vs scipy ===")
+x = np.array([1.0, 2.0, 3.0])
+y = np.array([4.0, 6.0, 3.0])
+
+checks = [
+    ("norm_l1", Metric.norm_l1(x), np.linalg.norm(x, 1)),
+    ("norm_l2", Metric.norm_l2(x), np.linalg.norm(x, 2)),
+    ("norm_linf", Metric.norm_linf(x), np.linalg.norm(x, np.inf)),
+    ("euclidean", Metric.euclidean(x, y), distance.euclidean(x, y)),
+    ("manhattan", Metric.manhattan(x, y), distance.cityblock(x, y)),
+    ("chebyshev", Metric.chebyshev(x, y), distance.chebyshev(x, y)),
+    ("minkowski3", Metric.minkowski(x, y, 3), distance.minkowski(x, y, 3)),
+    ("cosine", Metric.cosine(x, y), distance.cosine(x, y)),
+]
+for name, a, b in checks:
+    ok = np.isclose(a, b, rtol=1e-9, atol=1e-12)
+    print(f"  {name}: Metric={a:.8f}, scipy={b:.8f}, совпадает={ok}")
+
+print("Тесты на ошибки:")
+for desc, fn in [
+    ("одинаковые", lambda: Metric.euclidean(x, x)),
+    ("разная длина", lambda: Metric.euclidean(x, np.array([1.0, 2.0]))),
+    ("пустой", lambda: Metric.norm_l2(np.array([]))),
+    ("NaN", lambda: Metric.norm_l1(np.array([1.0, np.nan]))),
+    ("нулевой в cosine", lambda: Metric.cosine(np.zeros(2), np.ones(2))),
+    ("p=0.5", lambda: Metric.minkowski(x, y, 0.5)),
+]:
+    try:
+        fn()
+        print(f"  {desc}: НЕ выброшено исключение (ошибка)")
+    except ValueError as e:
+        print(f"  {desc}: ValueError -> {e}")
+
+print("\n=== Задание 4. Аксиомы и контрпримеры ===")
+
+print("4.2 Квадрат евклидова расстояния:")
+x0, y0, z0 = np.array([0.]), np.array([1.]), np.array([2.])
+rho = lambda a, b: float(np.sum((a - b) ** 2))
+lhs = rho(x0, z0)
+rhs = rho(x0, y0) + rho(y0, z0)
+print(f"  rho(x,z)={lhs} > rho(x,y)+rho(y,z)={rhs} -> не метрика")
+
+print("  Q(x)=||x||^2 — не норма (нарушена однородность):")
+Q = lambda v: float(np.sum(v ** 2))
+print(f"  Q(2x)={Q(2*x0+1)} != 2*Q(x). Подробнее: Q(2*[1])={Q(2*np.array([1.]))}, 2*Q([1])={2*Q(np.array([1.]))}")
+
+print("4.3 Косинусное расстояние:")
+p1, p2 = np.array([1., 0.]), np.array([2., 0.])
+print(f"  cos((1,0),(2,0)) = {Metric.cosine(p1, p2):.6f} (0, хотя векторы разные) -> "
+      f"нарушено тождество неразличимых")
+
+a = np.array([1., 0.])
+b = np.array([np.sqrt(3)/2, 0.5])
+c = np.array([0.5, np.sqrt(3)/2])
+d_ac = Metric.cosine(a, c)
+d_ab = Metric.cosine(a, b)
+d_bc = Metric.cosine(b, c)
+print(f"  cos(a,c)={d_ac:.6f}, cos(a,b)+cos(b,c)={d_ab+d_bc:.6f}")
+print(f"  Нарушено неравенство треугольника: {d_ac > d_ab + d_bc}")
+
+print("\nСводная таблица аксиом:")
+print("rho1:   метрика — да")
+print("rho2:   метрика — да")
+print("rho_inf: метрика — да")
+print("||x-y||^2: метрика — нет (нарушено неравенство треугольника)")
+print("rho_cos: метрика — нет (нарушено тождество неразличимых)")
+
+print("\n=== Задание 5. Единичные шары ===")
+axis = np.linspace(-1.3, 1.3, 401)
+U, V = np.meshgrid(axis, axis)
+
+values = {
+    "L1": np.abs(U) + np.abs(V),
+    "L2": np.sqrt(U**2 + V**2),
+    "Linf": np.maximum(np.abs(U), np.abs(V)),
+    "p=3": (np.abs(U)**3 + np.abs(V)**3) ** (1/3),
+}
+
+fig, ax = plt.subplots(figsize=(6, 6))
+colors = ["tab:blue", "tab:orange", "tab:green", "tab:red"]
+for (name, Z), color in zip(values.items(), colors):
+    ax.contour(U, V, Z, levels=[1], colors=[color])
+    ax.plot([], [], color=color, label=name)
+ax.set_aspect("equal")
+ax.set_xlabel("x1"); ax.set_ylabel("x2")
+ax.set_title("Границы единичных шаров")
+ax.legend(); ax.grid(True)
+plt.savefig("task5_unit_balls.png", dpi=100); plt.close()
+
+# Шары радиуса 2 с центром q=(2,1)
+q = np.array([2., 1.])
+axis2 = np.linspace(-0.5, 4.5, 401)
+U2, V2 = np.meshgrid(axis2, axis2)
+dU = U2 - q[0]; dV = V2 - q[1]
+values2 = {
+    "L1": np.abs(dU) + np.abs(dV),
+    "L2": np.sqrt(dU**2 + dV**2),
+    "Linf": np.maximum(np.abs(dU), np.abs(dV)),
+}
+fig, ax = plt.subplots(figsize=(6, 6))
+for (name, Z), color in zip(values2.items(), ["tab:blue", "tab:orange", "tab:green"]):
+    ax.contour(U2, V2, Z, levels=[2], colors=[color])
+    ax.plot([], [], color=color, label=name)
+ax.plot(q[0], q[1], "ko", label="центр q")
+ax.set_aspect("equal"); ax.set_xlabel("x1"); ax.set_ylabel("x2")
+ax.set_title("Шары радиуса 2, центр q=(2,1)")
+ax.legend(); ax.grid(True)
+plt.savefig("task5_balls_r2.png", dpi=100); plt.close()
+print("Сохранено: task5_unit_balls.png, task5_balls_r2.png")
+
+print("\n=== Задание 6. Ближайшие объекты ===")
+X = np.array([
+    [2.0, 0.0],   # A
+    [1.2, 1.2],   # B
+    [0.5, 2.5],   # C
+    [3.0, 1.0],   # D
+    [2.4, 2.4],   # E
+])
+names = np.array(["A", "B", "C", "D", "E"])
+q = np.array([0.0, 0.0])
+
+rows = []
+for i, name in enumerate(names):
+    rows.append({
+        "Объект": name,
+        "L1(q,x)": Metric.manhattan(q, X[i]),
+        "L2(q,x)": Metric.euclidean(q, X[i]),
+        "Linf(q,x)": Metric.chebyshev(q, X[i]),
+    })
+df_dist = pd.DataFrame(rows)
+print(df_dist.to_string(index=False))
+print("Косинусное расстояние до q=(0,0) не определено: нулевой вектор.")
+
+for col in ["L1(q,x)", "L2(q,x)", "Linf(q,x)"]:
+    m_min = df_dist[col].min()
+    nearest = df_dist.loc[df_dist[col] == m_min, "Объект"].tolist()
+    print(f"  Ближайшие по {col}: {nearest} (расстояние={m_min})")
+
+plt.figure(figsize=(6, 6))
+plt.scatter(X[:, 0], X[:, 1], s=80)
+for i, name in enumerate(names):
+    plt.annotate(name, (X[i, 0] + 0.05, X[i, 1] + 0.05))
+plt.plot(q[0], q[1], "r*", markersize=15, label="q")
+plt.xlabel("x1"); plt.ylabel("x2"); plt.grid(True); plt.legend()
+plt.title("Объекты и запрос")
+plt.savefig("task6_scatter.png", dpi=100); plt.close()
+
+def pairwise_matrix(X, distance_function):
+    n = len(X)
+    D = np.zeros((n, n), dtype=float)
+    for i in range(n):
+        for j in range(n):
+            D[i, j] = distance_function(X[i], X[j])
+    return D
+
+for label, fn in [
+    ("L2", Metric.euclidean),
+    ("L1", Metric.manhattan),
+    ("cos", Metric.cosine),
+]:
+    D = pairwise_matrix(X, fn)
+    df = pd.DataFrame(D, index=names, columns=names)
+    print(f"\nМатрица {label}:")
+    print(df.round(4).to_string())
+    print(f"  симметрична: {np.allclose(D, D.T)}, диагональ нулевая: {np.allclose(np.diag(D), 0)}")
+    for i, name in enumerate(names):
+        row = D[i].copy()
+        row[i] = np.inf
+        nn = names[np.argmin(row)]
+        print(f"  ближайший сосед {name}: {nn} (расст={np.min(row):.4f})")
+
+D_cos = pairwise_matrix(X, Metric.cosine)
+mask = (D_cos == 0) & ~np.eye(len(names), dtype=bool)
+pairs = [(names[i], names[j]) for i in range(len(names)) for j in range(i+1, len(names)) if mask[i, j]]
+print(f"\nПары с нулевым косинусным расстоянием: {pairs}")
+
+print("\n=== Доп. задание: нормирование ===")
+norms = np.linalg.norm(X, axis=1, keepdims=True)
+X_norm = X / norms
+print("Исходные:")
+print(pd.DataFrame(X, index=names, columns=["x1", "x2"]).round(4).to_string())
+print("\nНормированные:")
+print(pd.DataFrame(X_norm, index=names, columns=["u1", "u2"]).round(4).to_string())
+
+for i in range(len(names)):
+    for j in range(i+1, len(names)):
+        if np.allclose(X_norm[i], X_norm[j], atol=1e-6):
+            print(f"  Совпали после нормирования: {names[i]} и {names[j]}")
+print("Потеряна информация о длине (масштабе) векторов.")
+
+u = X_norm[0]; v = X_norm[1]
+lhs = np.sum((u - v) ** 2)
+rhs = 2 * Metric.cosine(u, v)
+print(f"\nПроверка ||u-v||^2 = 2*d_cos: {lhs:.6f} vs {rhs:.6f}, "
+      f"совпадает={np.isclose(lhs, rhs)}")
