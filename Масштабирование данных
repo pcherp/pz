@@ -1,0 +1,257 @@
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from sklearn.preprocessing import StandardScaler, MinMaxScaler, RobustScaler, Normalizer
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+
+
+# ==================== Вводные задачи ====================
+print("=== Вводные задачи ===")
+
+# Пример 1
+A = np.array([1.0, 0.0])
+B = np.array([0.0, 2.0])
+C = np.array([0.0, 0.0])
+print("Пример 1:")
+print("  до:", np.linalg.norm(A - C), np.linalg.norm(B - C))
+A2 = A.copy(); B2 = B.copy(); C2 = C.copy()
+A2[0] *= 10; B2[0] *= 10; C2[0] *= 10
+print("  после x10 первой координаты:", np.linalg.norm(A2 - C2), np.linalg.norm(B2 - C2))
+
+# Пример 2
+vals = np.array([10., 20., 30.])
+print("\nПример 2:")
+print("  (x-10)/20:", (vals - 10) / 20)
+print("  новое 40:", (40 - 10) / 20)
+
+# Пример 3
+vals2 = np.array([10., 20.])
+mean = vals2.mean()
+std = vals2.std(ddof=0)
+print("\nПример 3:")
+print("  mean,std:", mean, std)
+print("  (x-mean)/std:", (vals2 - mean) / std)
+print("  новое 25:", (25 - mean) / std)
+
+# Пример 4
+a = np.array([3., 4.])
+b = np.array([6., 8.])
+print("\nПример 4:")
+print("  a/||a||:", a / np.linalg.norm(a))
+print("  b/||b||:", b / np.linalg.norm(b))
+
+# Пример 5
+bouquets = np.array([[1.0, 2.0], [2.0, 4.0]])
+shares = Normalizer(norm="l1").fit_transform(bouquets)
+unit = Normalizer(norm="l2").fit_transform(bouquets)
+print("\nПример 5:")
+print("  L1 доли:\n", shares)
+print("  суммы долей:", shares.sum(axis=1))
+print("  L2 единичные:\n", unit)
+print("  длины L2:", np.linalg.norm(unit, axis=1))
+
+
+# ==================== Данные plants ====================
+plants = pd.DataFrame({
+    "height_cm": [18.0, 22.0, 25.0, 29.0, 31.0,
+                  35.0, 40.0, 44.0, 47.0, 50.0],
+    "leaf_area_cm2": [100.0, 150.0, 130.0, 180.0, 200.0,
+                      170.0, 260.0, 230.0, 280.0, 300.0],
+}, index=list("ABCDEFGHIJ"))
+
+query = pd.DataFrame({
+    "height_cm": [30.0],
+    "leaf_area_cm2": [145.0],
+}, index=["C"])
+
+
+# ==================== Задание 1 ====================
+print("\n=== Задание 1 ===")
+h = plants["height_cm"]
+stats = {
+    "min": h.min(),
+    "max": h.max(),
+    "mean": h.mean(),
+    "median": h.median(),
+    "std_ddof0": h.std(ddof=0),
+    "Q1": np.quantile(h, 0.25, method="linear"),
+    "Q3": np.quantile(h, 0.75, method="linear"),
+}
+stats["IQR"] = stats["Q3"] - stats["Q1"]
+for k, v in stats.items():
+    print(f"  {k} = {v:.4f}")
+
+# Ручные параметры скейлеров для height
+center_std = stats["mean"]
+scale_std = stats["std_ddof0"]
+center_mm = stats["min"]
+scale_mm = stats["max"] - stats["min"]
+center_rob = stats["median"]
+scale_rob = stats["IQR"]
+
+A_height = plants.loc["A", "height_cm"]
+C_height = query.loc["C", "height_cm"]
+
+manual = pd.DataFrame([
+    {"Метод": "StandardScaler", "Центр": center_std, "Масштаб": scale_std,
+     "A": (A_height - center_std) / scale_std,
+     "C": (C_height - center_std) / scale_std},
+    {"Метод": "MinMaxScaler", "Центр": center_mm, "Масштаб": scale_mm,
+     "A": (A_height - center_mm) / scale_mm,
+     "C": (C_height - center_mm) / scale_mm},
+    {"Метод": "RobustScaler", "Центр": center_rob, "Масштаб": scale_rob,
+     "A": (A_height - center_rob) / scale_rob,
+     "C": (C_height - center_rob) / scale_rob},
+])
+print("\nРучные вычисления:")
+print(manual.to_string(index=False))
+
+# Проверка sklearn
+for name, scaler in [
+    ("StandardScaler", StandardScaler()),
+    ("MinMaxScaler", MinMaxScaler()),
+    ("RobustScaler", RobustScaler()),
+]:
+    scaler.fit(plants[["height_cm"]])
+    a_val = scaler.transform([[A_height]])[0, 0]
+    c_val = scaler.transform([[C_height]])[0, 0]
+    print(f"  sklearn {name}: A={a_val:.6f}, C={c_val:.6f}")
+
+
+# ==================== Задание 2 ====================
+print("\n=== Задание 2 ===")
+def nearest_without_scaling(X, q):
+    distances = np.linalg.norm(X.values - q.values, axis=1)
+    res = pd.DataFrame({"object": X.index, "distance": distances}).sort_values("distance")
+    return res
+
+res0 = nearest_without_scaling(plants, query)
+print("Без масштабирования, ближайшие:")
+print(res0.head(3).to_string(index=False))
+
+scalers = {
+    "StandardScaler": StandardScaler(),
+    "MinMaxScaler": MinMaxScaler(),
+    "RobustScaler": RobustScaler(),
+}
+
+Z_all = {}
+q_all = {}
+for name, scaler in scalers.items():
+    Z = scaler.fit_transform(plants)
+    q = scaler.transform(query)[0]
+    Z_all[name] = Z
+    q_all[name] = q
+    distances = np.linalg.norm(Z - q, axis=1)
+    res = pd.DataFrame({"object": plants.index, "distance": distances}).sort_values("distance")
+    print(f"\n{name}, ближайшие:")
+    print(res.head(3).to_string(index=False))
+
+# Диаграммы 2x2
+fig, axes = plt.subplots(2, 2, figsize=(10, 8))
+axes = axes.ravel()
+
+axes[0].scatter(plants["height_cm"], plants["leaf_area_cm2"], label="plants")
+axes[0].scatter(query["height_cm"], query["leaf_area_cm2"], color="red", marker="*", s=120, label="query")
+axes[0].set_title("Исходные")
+axes[0].set_xlabel("height_cm"); axes[0].set_ylabel("leaf_area_cm2")
+axes[0].legend()
+
+for ax, (name, Z) in zip(axes[1:], Z_all.items()):
+    ax.scatter(Z[:, 0], Z[:, 1], label=name)
+    ax.scatter(q_all[name][0], q_all[name][1], color="red", marker="*", s=120, label="query")
+    ax.set_title(name)
+    ax.set_xlabel("height_scaled"); ax.set_ylabel("leaf_area_scaled")
+    ax.legend()
+
+plt.tight_layout()
+plt.savefig("task2_scalers.png", dpi=100)
+plt.close()
+
+# Перевод высоты в мм
+plants_mm = plants.copy()
+plants_mm["height_cm"] *= 10
+query_mm = query.copy()
+query_mm["height_cm"] *= 10
+
+res_mm = nearest_without_scaling(plants_mm, query_mm)
+print("\nПосле перевода height в мм, без масштабирования:")
+print(res_mm.head(3).to_string(index=False))
+
+print("\nПроверка совпадения координат после смены единиц:")
+for name, scaler in scalers.items():
+    Z1 = scaler.fit_transform(plants)
+    Z2 = scaler.fit_transform(plants_mm)
+    print(f"  {name}: allclose(Z1, Z2) = {np.allclose(Z1, Z2)}")
+    q1 = scaler.transform(query)[0]
+    q2 = scaler.transform(query_mm)[0]
+    print(f"  {name}: allclose(q1, q2) = {np.allclose(q1, q2)}")
+
+
+# ==================== Задание 3 ====================
+print("\n=== Задание 3 ===")
+extreme = pd.DataFrame({
+    "height_cm": [45.0],
+    "leaf_area_cm2": [3000.0],
+}, index=["K"])
+plants_extreme = pd.concat([plants, extreme])
+
+for name, scaler in [
+    ("StandardScaler", StandardScaler()),
+    ("MinMaxScaler", MinMaxScaler()),
+    ("RobustScaler", RobustScaler()),
+]:
+    clean = scaler.__class__().fit(plants)
+    extr = scaler.__class__().fit(plants_extreme)
+
+    print(f"\n{name}:")
+    if name == "StandardScaler":
+        print("  clean mean_ =", clean.mean_)
+        print("  extr  mean_ =", extr.mean_)
+        print("  clean scale_ =", clean.scale_)
+        print("  extr  scale_ =", extr.scale_)
+    elif name == "MinMaxScaler":
+        print("  clean data_min_ =", clean.data_min_)
+        print("  extr  data_min_ =", extr.data_min_)
+        print("  clean data_max_ =", clean.data_max_)
+        print("  extr  data_max_ =", extr.data_max_)
+    else:
+        print("  clean center_ =", clean.center_)
+        print("  extr  center_ =", extr.center_)
+        print("  clean scale_ =", clean.scale_)
+        print("  extr  scale_ =", extr.scale_)
+
+    Z_clean = clean.transform(plants)
+    Z_extr = extr.transform(plants)
+    print("  mean height A-J clean/extr:", Z_clean[:, 0].mean(), Z_extr[:, 0].mean())
+    print("  std  height A-J clean/extr:", Z_clean[:, 0].std(), Z_extr[:, 0].std())
+
+    K_trans = extr.transform(extreme)
+    print("  K transformed:", K_trans[0])
+
+# Визуализация для StandardScaler clean vs extreme
+clean_std = StandardScaler().fit(plants)
+extr_std = StandardScaler().fit(plants_extreme)
+Zc = clean_std.transform(plants)
+Ze = extr_std.transform(plants)
+Kz = extr_std.transform(extreme)
+
+fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+axes[0].scatter(Zc[:, 0], Zc[:, 1], label="A-J clean")
+axes[0].scatter(Kz[0, 0], Kz[0, 1], color="red", marker="*", s=150, label="K extreme")
+axes[0].set_title("StandardScaler clean")
+axes[0].legend()
+
+axes[1].scatter(Ze[:, 0], Ze[:, 1], label="A-J extreme")
+axes[1].scatter(Kz[0, 0], Kz[0, 1], color="red", marker="*", s=150, label="K extreme")
+axes[1].set_title("StandardScaler с экстремумом")
+axes[1].legend()
+plt.tight_layout()
+plt.savefig("task3_extreme.png", dpi=100)
+plt.close()
+
+print("\nСохранены графики: task2_scalers.png, task3_extreme.png")
