@@ -1,0 +1,215 @@
+import warnings
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from sklearn.datasets import make_classification
+from sklearn.model_selection import train_test_split, StratifiedKFold, GridSearchCV
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.dummy import DummyClassifier
+from sklearn.metrics import (
+    confusion_matrix, accuracy_score, balanced_accuracy_score,
+    precision_score, recall_score, f1_score, roc_auc_score,
+    log_loss, roc_curve, precision_recall_curve, ConfusionMatrixDisplay
+)
+
+warnings.filterwarnings("ignore")
+
+
+def manual_metrics(y_true, y_pred):
+    tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+    return {
+        "TN": tn, "FP": fp, "FN": fn, "TP": tp,
+        "accuracy": (tp + tn) / (tp + tn + fp + fn),
+        "precision": tp / (tp + fp) if (tp + fp) > 0 else 0.0,
+        "recall": tp / (tp + fn) if (tp + fn) > 0 else 0.0,
+        "specificity": tn / (tn + fp) if (tn + fp) > 0 else 0.0,
+        "f1": 2 * tp / (2 * tp + fp + fn) if (2 * tp + fp + fn) > 0 else 0.0,
+        "balanced_accuracy": 0.5 * (
+            (tp / (tp + fn) if (tp + fn) > 0 else 0.0)
+            + (tn / (tn + fp) if (tn + fp) > 0 else 0.0)
+        ),
+    }
+
+
+print("=== Задание 1: метрики вручную ===")
+y_true = np.array([0]*80 + [1]*20)
+y_pred = np.array([0]*70 + [1]*10 + [0]*5 + [1]*15)
+m = manual_metrics(y_true, y_pred)
+for k, v in m.items():
+    print(f"  {k} = {v:.4f}" if isinstance(v, float) else f"  {k} = {v}")
+print("  Контроль sklearn:")
+print("  precision:", precision_score(y_true, y_pred))
+print("  recall:", recall_score(y_true, y_pred))
+print("  f1:", f1_score(y_true, y_pred))
+print("  accuracy:", accuracy_score(y_true, y_pred))
+print("  balanced_accuracy:", balanced_accuracy_score(y_true, y_pred))
+
+
+print("\n=== Задание 2: данные, разбиения, базовая модель ===")
+X, y = make_classification(
+    n_samples=1000, n_features=10, n_informative=4, n_redundant=2,
+    n_classes=2, weights=[0.8, 0.2], flip_y=0.05, random_state=42
+)
+feature_names = [f"f{i}" for i in range(X.shape[1])]
+X = pd.DataFrame(X, columns=feature_names)
+y = pd.Series(y, name="target")
+
+X_dev, X_test, y_dev, y_test = train_test_split(
+    X, y, test_size=0.25, stratify=y, random_state=42
+)
+print(f"dev: {len(X_dev)}, test: {len(X_test)}")
+print("Классы в dev:", y_dev.value_counts().to_dict())
+print("Классы в test:", y_test.value_counts().to_dict())
+
+dummy = DummyClassifier(strategy="most_frequent").fit(X_dev, y_dev)
+pred_dummy = dummy.predict(X_dev)
+md = manual_metrics(y_dev, pred_dummy)
+print("Базовая модель (most_frequent) на dev:")
+print(f"  accuracy={md['accuracy']:.4f}, balanced_accuracy={md['balanced_accuracy']:.4f}, recall={md['recall']:.4f}")
+
+
+print("\n=== Задание 3: логистическая модель и коэффициенты ===")
+logreg_pipe = Pipeline([
+    ("scale", StandardScaler()),
+    ("clf", LogisticRegression(max_iter=1000))
+])
+logreg_pipe.fit(X_dev, y_dev)
+clf = logreg_pipe.named_steps["clf"]
+scaler = logreg_pipe.named_steps["scale"]
+print("b =", clf.intercept_[0])
+coefs = pd.Series(clf.coef_[0], index=feature_names).sort_values()
+print("Коэффициенты (стандартизованные признаки):")
+print(coefs.round(4).to_string())
+
+pred_dev = logreg_pipe.predict(X_dev)
+prob_dev = logreg_pipe.predict_proba(X_dev)[:, 1]
+m3 = manual_metrics(y_dev, pred_dev)
+print("Метрики на dev при пороге 0.5:")
+for k in ["accuracy", "precision", "recall", "f1", "balanced_accuracy"]:
+    print(f"  {k} = {m3[k]:.4f}")
+print(f"  log_loss = {log_loss(y_dev, prob_dev):.4f}")
+print(f"  roc_auc = {roc_auc_score(y_dev, prob_dev):.4f}")
+
+
+print("\n=== Задание 4: выбор силы регуляризации ===")
+grid = {"clf__C": [0.01, 0.1, 1.0, 10.0, 100.0]}
+gs = GridSearchCV(
+    logreg_pipe, grid,
+    cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
+    scoring="neg_log_loss", n_jobs=-1
+)
+gs.fit(X_dev, y_dev)
+print("best C:", gs.best_params_)
+print("best score (neg log_loss):", gs.best_score_)
+res = pd.DataFrame(gs.cv_results_)
+print(res[["param_clf__C", "mean_test_score", "std_test_score"]].to_string(index=False))
+
+best_model = gs.best_estimator_
+prob_dev = best_model.predict_proba(X_dev)[:, 1]
+
+
+print("\n=== Задание 5: порог и стоимость ошибок ===")
+def cost_at_threshold(y_true, y_prob, threshold, cost_fn=10, cost_fp=1):
+    y_pred = (y_prob >= threshold).astype(int)
+    tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+    return fp * cost_fp + fn * cost_fn, fp, fn, tp, tn
+
+rows = []
+for t in np.arange(0.1, 0.91, 0.05):
+    cost, fp, fn, tp, tn = cost_at_threshold(y_dev, prob_dev, t)
+    rows.append({"t": round(t, 2), "cost": cost, "FP": fp, "FN": fn, "TP": tp, "TN": tn})
+df_t = pd.DataFrame(rows)
+print(df_t.to_string(index=False))
+best_row = df_t.loc[df_t["cost"].idxmin()]
+print("Оптимальный порог по стоимости:", best_row["t"], "стоимость:", best_row["cost"])
+best_threshold = float(best_row["t"])
+print(f"Принятый порог: {best_threshold}")
+
+
+print("\n=== Задание 6: PR-кривая ===")
+prec, rec, thr = precision_recall_curve(y_dev, prob_dev)
+plt.figure()
+plt.step(rec, prec, where="post")
+plt.axhline(y_dev.mean(), linestyle="--", color="gray")
+plt.xlabel("Recall")
+plt.ylabel("Precision")
+plt.title("PR-кривая на dev")
+plt.grid(alpha=0.3)
+plt.savefig("task6_pr.png", dpi=100)
+plt.close()
+
+fpr, tpr, _ = roc_curve(y_dev, prob_dev)
+plt.figure()
+plt.plot(fpr, tpr)
+plt.plot([0, 1], [0, 1], linestyle="--", color="gray")
+plt.xlabel("FPR")
+plt.ylabel("TPR")
+plt.title(f"ROC, AUC={roc_auc_score(y_dev, prob_dev):.3f}")
+plt.grid(alpha=0.3)
+plt.savefig("task6_roc.png", dpi=100)
+plt.close()
+
+
+print("\n=== Задание 7: итоговая оценка на test ===")
+prob_test = best_model.predict_proba(X_test)[:, 1]
+y_pred_test = (prob_test >= best_threshold).astype(int)
+m7 = manual_metrics(y_test, y_pred_test)
+print("Метрики на test:")
+for k in ["TN", "FP", "FN", "TP", "accuracy", "precision", "recall", "f1", "balanced_accuracy"]:
+    v = m7[k]
+    print(f"  {k} = {v:.4f}" if isinstance(v, float) else f"  {k} = {v}")
+print(f"  log_loss = {log_loss(y_test, prob_test):.4f}")
+print(f"  roc_auc = {roc_auc_score(y_test, prob_test):.4f}")
+
+ConfusionMatrixDisplay.from_predictions(
+    y_test, y_pred_test, labels=[0, 1], display_labels=["0 (здоров)", "1 (болен)"]
+)
+plt.savefig("task7_cm.png", dpi=100)
+plt.close()
+print("Сохранены: task6_pr.png, task6_roc.png, task7_cm.png")
+
+
+print("\n=== Задание 8: классификация пингвинов ===")
+try:
+    import seaborn as sns
+    penguins = sns.load_dataset("penguins").dropna()
+    print("Загружено:", len(penguins))
+except Exception:
+    print("seaborn.datasets недоступны — сделаем синтетический аналог")
+    rng = np.random.default_rng(1)
+    n = 300
+    penguins = pd.DataFrame({
+        "bill_length_mm": rng.normal(45, 5, n),
+        "bill_depth_mm": rng.normal(17, 2, n),
+        "flipper_length_mm": rng.normal(200, 15, n),
+        "body_mass_g": rng.normal(4200, 500, n),
+        "species": rng.choice(["Adelie", "Gentoo"], n),
+    })
+
+num_cols = [c for c in penguins.columns
+            if penguins[c].dtype.kind in "if"]
+if "species" in penguins.columns:
+    penguins["is_gentoo"] = (penguins["species"] == "Gentoo").astype(int)
+    Xp = penguins[num_cols]
+    yp = penguins["is_gentoo"]
+
+    Xp_dev, Xp_test, yp_dev, yp_test = train_test_split(
+        Xp, yp, test_size=0.3, stratify=yp, random_state=42
+    )
+
+    pipe_p = Pipeline([
+        ("scale", StandardScaler()),
+        ("clf", LogisticRegression(max_iter=1000))
+    ])
+    pipe_p.fit(Xp_dev, yp_dev)
+    pred_p = pipe_p.predict(Xp_test)
+    print("Пингвины (Gentoo vs остальные):")
+    print(f"  accuracy = {accuracy_score(yp_test, pred_p):.4f}")
+    print(f"  balanced_accuracy = {balanced_accuracy_score(yp_test, pred_p):.4f}")
+    print(f"  roc_auc = {roc_auc_score(yp_test, pipe_p.predict_proba(Xp_test)[:, 1]):.4f}")
+else:
+    print("Столбец species отсутствует — задание 8 пропущено")
