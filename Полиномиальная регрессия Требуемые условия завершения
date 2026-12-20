@@ -1,0 +1,225 @@
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+from sklearn.pipeline import Pipeline
+from sklearn.linear_model import LinearRegression
+from sklearn.dummy import DummyRegressor
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+
+
+def evaluate(y_true, y_pred):
+    return {
+        "MAE": mean_absolute_error(y_true, y_pred),
+        "MSE": mean_squared_error(y_true, y_pred),
+        "RMSE": np.sqrt(mean_squared_error(y_true, y_pred)),
+        "R2": r2_score(y_true, y_pred),
+    }
+
+
+def make_model(degree):
+    return Pipeline([
+        ("poly", PolynomialFeatures(degree=degree, include_bias=False)),
+        ("scale", StandardScaler()),
+        ("regression", LinearRegression()),
+    ])
+
+
+print("=== Вводное задание ===")
+X_ex = np.array([[-1.0], [0.0], [2.0]])
+poly = PolynomialFeatures(degree=3, include_bias=False)
+print(poly.fit_transform(X_ex))
+print(poly.get_feature_names_out(["x"]))
+
+X2 = np.array([[2.0, 3.0]])
+poly2 = PolynomialFeatures(degree=2, include_bias=False)
+print(poly2.fit_transform(X2))
+print(poly2.get_feature_names_out(["x1", "x2"]))
+
+
+print("\n=== Задание 1 ===")
+x_demo = np.arange(1.0, 11.0)
+y_demo = 10 * x_demo + 0.5 * (x_demo - 5.5) ** 2
+X_demo = x_demo.reshape(-1, 1)
+
+lin = LinearRegression().fit(X_demo, y_demo)
+poly_demo = PolynomialFeatures(degree=2, include_bias=False)
+X_demo_poly = poly_demo.fit_transform(X_demo)
+quad = LinearRegression().fit(X_demo_poly, y_demo)
+
+pred_lin = lin.predict(X_demo)
+pred_quad = quad.predict(X_demo_poly)
+
+print("Линейная:", evaluate(y_demo, pred_lin))
+print("Квадратичная:", evaluate(y_demo, pred_quad))
+print("Линейная: b =", lin.intercept_, "w =", lin.coef_[0])
+print("Квадратичная: b =", quad.intercept_, "w =", quad.coef_)
+
+plt.figure()
+plt.scatter(x_demo, y_demo, label="данные")
+plt.plot(x_demo, pred_lin, label="линейная")
+plt.plot(x_demo, pred_quad, label="квадратичная")
+plt.xlabel("x")
+plt.ylabel("y")
+plt.legend()
+plt.savefig("task1_poly.png", dpi=100)
+plt.close()
+
+plt.figure()
+plt.scatter(x_demo, y_demo - pred_lin, label="линейная")
+plt.scatter(x_demo, y_demo - pred_quad, label="квадратичная")
+plt.axhline(0, color="red")
+plt.xlabel("x")
+plt.ylabel("остаток")
+plt.legend()
+plt.savefig("task1_resid.png", dpi=100)
+plt.close()
+
+
+print("\n=== Задание 2 ===")
+rng = np.random.default_rng(42)
+n = 120
+x = rng.uniform(0.0, 10.0, n)
+y = 3.0 + 2.0 * x + 0.5 * x ** 2 + rng.normal(0.0, 1.0, n)
+
+X = x.reshape(-1, 1)
+y = pd.Series(y, name="y")
+
+X_train, X_hold, y_train, y_hold = train_test_split(
+    X, y, test_size=0.4, random_state=42
+)
+X_val, X_test, y_val, y_test = train_test_split(
+    X_hold, y_hold, test_size=0.5, random_state=42
+)
+
+print("Размеры:", len(X_train), len(X_val), len(X_test))
+
+
+print("\n=== Задание 3 ===")
+base = DummyRegressor(strategy="mean").fit(X_train, y_train)
+line = LinearRegression().fit(X_train, y_train)
+
+for name, model in [("базовая", base), ("прямая", line)]:
+    print(name, "train:", evaluate(y_train, model.predict(X_train)))
+    print(name, "val:", evaluate(y_val, model.predict(X_val)))
+
+
+print("\n=== Задание 4 ===")
+model2 = make_model(2).fit(X_train, y_train)
+print("degree=2 train:", evaluate(y_train, model2.predict(X_train)))
+print("degree=2 val:", evaluate(y_val, model2.predict(X_val)))
+
+
+print("\n=== Задание 5 ===")
+rows = []
+for d in range(1, 9):
+    model = make_model(d).fit(X_train, y_train)
+    rows.append({
+        "degree": d,
+        "RMSE_train": np.sqrt(mean_squared_error(y_train, model.predict(X_train))),
+        "RMSE_val": np.sqrt(mean_squared_error(y_val, model.predict(X_val))),
+        "R2_val": r2_score(y_val, model.predict(X_val)),
+    })
+
+df_deg = pd.DataFrame(rows)
+print(df_deg.to_string(index=False))
+
+best_degree = int(df_deg.loc[df_deg["RMSE_val"].idxmin(), "degree"])
+print("Лучшая степень:", best_degree)
+
+
+print("\n=== Задание 6 ===")
+for d in [1, 2, best_degree, 8]:
+    model = make_model(d).fit(X_train, y_train)
+    print(
+        f"degree={d}: "
+        f"RMSE_train={np.sqrt(mean_squared_error(y_train, model.predict(X_train))):.4f}, "
+        f"RMSE_val={np.sqrt(mean_squared_error(y_val, model.predict(X_val))):.4f}"
+    )
+
+best_model = make_model(best_degree).fit(X_train, y_train)
+pred_train = best_model.predict(X_train)
+pred_val = best_model.predict(X_val)
+
+plt.figure()
+plt.scatter(pred_val, y_val - pred_val, alpha=0.7)
+plt.axhline(0, color="red")
+plt.xlabel("прогноз")
+plt.ylabel("остаток")
+plt.savefig("task6_resid.png", dpi=100)
+plt.close()
+
+grid = np.linspace(
+    min(X_train.min(), X_val.min()),
+    max(X_train.max(), X_val.max()),
+    300
+).reshape(-1, 1)
+
+plt.figure()
+plt.scatter(X_train, y_train, alpha=0.6, label="train")
+plt.scatter(X_val, y_val, alpha=0.6, label="val")
+
+for d in [1, 2, best_degree, 8]:
+    m = make_model(d).fit(X_train, y_train)
+    plt.plot(grid, m.predict(grid), label=f"degree={d}")
+
+plt.xlabel("x")
+plt.ylabel("y")
+plt.legend()
+plt.savefig("task6_curves.png", dpi=100)
+plt.close()
+
+
+print("\n=== Задание 7 ===")
+X_full = np.vstack([X_train, X_val])
+y_full = pd.concat([y_train, y_val])
+
+final_model = make_model(best_degree).fit(X_full, y_full)
+pred_test = final_model.predict(X_test)
+
+print("Итоговая модель degree =", best_degree)
+for k, v in evaluate(y_test, pred_test).items():
+    print(f"  {k} = {v:.6f}")
+
+
+print("\n=== Задание 8 ===")
+new_x = np.array([[5.0], [15.0]])
+print("Прогнозы для x=5 и x=15:", final_model.predict(new_x))
+print("Диапазон обучения:", X_full.min(), X_full.max())
+
+
+print("\n=== Доп. задание 1 ===")
+poly_final = PolynomialFeatures(degree=best_degree, include_bias=False)
+X_full_poly = poly_final.fit_transform(X_full)
+reg = LinearRegression().fit(X_full_poly, y_full)
+print("Признаки:", poly_final.get_feature_names_out(["x"]))
+print("b =", reg.intercept_)
+print("w =", reg.coef_)
+
+
+print("\n=== Доп. задание 2 ===")
+rng2 = np.random.default_rng(7)
+n2 = 100
+x1 = rng2.uniform(0.0, 10.0, n2)
+x2 = rng2.uniform(0.0, 10.0, n2)
+y2 = 2.0 + 1.5 * x1 + 0.5 * x2 + 0.3 * x1 * x2 + rng2.normal(0.0, 1.0, n2)
+
+X_two = np.column_stack([x1, x2])
+X_two_train, X_two_test, y_two_train, y_two_test = train_test_split(
+    X_two, y2, test_size=0.3, random_state=42
+)
+
+pipe_two = Pipeline([
+    ("poly", PolynomialFeatures(degree=2, include_bias=False)),
+    ("scale", StandardScaler()),
+    ("regression", LinearRegression()),
+])
+pipe_two.fit(X_two_train, y_two_train)
+pred_two = pipe_two.predict(X_two_test)
+
+print("Два признака, degree=2:")
+for k, v in evaluate(y_two_test, pred_two).items():
+    print(f"  {k} = {v:.6f}")
