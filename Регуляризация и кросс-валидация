@@ -1,0 +1,246 @@
+import warnings
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LinearRegression, Ridge, Lasso, ElasticNet
+from sklearn.dummy import DummyRegressor
+from sklearn.model_selection import train_test_split, KFold, GridSearchCV
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.exceptions import ConvergenceWarning
+
+warnings.filterwarnings("ignore", category=ConvergenceWarning)
+
+
+def evaluate(y_true, y_pred):
+    return {
+        "MAE": mean_absolute_error(y_true, y_pred),
+        "MSE": mean_squared_error(y_true, y_pred),
+        "RMSE": np.sqrt(mean_squared_error(y_true, y_pred)),
+        "R2": r2_score(y_true, y_pred),
+    }
+
+
+def cv_rmse_manual(model, X, y, n_splits=5, random_state=42):
+    kf = KFold(n_splits=n_splits, shuffle=True, random_state=random_state)
+    scores = []
+    for tr, va in kf.split(X):
+        m = model.__class__(**model.get_params())
+        m.fit(X.iloc[tr], y.iloc[tr])
+        p = m.predict(X.iloc[va])
+        scores.append(np.sqrt(mean_squared_error(y.iloc[va], p)))
+    return np.mean(scores), np.std(scores), scores
+
+
+# ============ Вводное задание ============
+print("=== Вводное задание: штрафы вручную ===")
+w = np.array([2.0, -1.0, 0.3])
+L1 = np.sum(np.abs(w))
+L2 = np.sum(w ** 2)
+print(f"w = {w}")
+print(f"L1(w) = {L1:.4f}, L2(w) = {L2:.4f}")
+print(f"Ridge alpha=0.5, штраф = {0.5 * L2:.4f}")
+print(f"Lasso alpha=0.5, штраф = {0.5 * L1:.4f}")
+
+
+# ============ Задание 1 ============
+print("\n=== Задание 1: почти одинаковые признаки ===")
+rng = np.random.default_rng(42)
+n_toy = 100
+x1_toy = rng.normal(size=n_toy)
+x2_toy = x1_toy + 0.01 * rng.normal(size=n_toy)
+x3_toy = rng.normal(size=n_toy)
+y_toy = 3 * x1_toy + 2 * x2_toy + 0.5 * x3_toy + rng.normal(0, 0.1, n_toy)
+
+X_toy = pd.DataFrame({"x1": x1_toy, "x2": x2_toy, "x3": x3_toy})
+y_toy = pd.Series(y_toy)
+
+ols = LinearRegression().fit(X_toy, y_toy)
+print("OLS коэффициенты:", ols.coef_)
+for alpha in [0.1, 1.0, 10.0]:
+    r = Ridge(alpha=alpha).fit(X_toy, y_toy)
+    print(f"Ridge alpha={alpha}: coef={r.coef_}")
+
+
+# ============ Задание 2 ============
+print("\n=== Задание 2: основной набор ===")
+rng = np.random.default_rng(42)
+n = 300
+soil_moisture = rng.uniform(10, 40, n)
+temperature = rng.normal(22, 4, n)
+fertilizer = rng.lognormal(3, 0.4, n)
+rainfall = rng.uniform(200, 800, n)
+sun_hours = rng.uniform(4, 12, n)
+ph = rng.uniform(5, 8, n)
+organic = rng.normal(0, 1, n)
+noise1 = rng.normal(size=n)
+noise2 = rng.normal(size=n)
+
+yield_ = (
+    10 + 0.3 * soil_moisture - 0.2 * temperature
+    + 0.5 * fertilizer + 0.01 * rainfall + 0.4 * sun_hours
+    - 0.8 * ph + 0.6 * organic
+    + rng.normal(0, 1.5, n)
+)
+
+X = pd.DataFrame({
+    "soil_moisture": soil_moisture,
+    "temperature": temperature,
+    "fertilizer": fertilizer,
+    "rainfall": rainfall,
+    "sun_hours": sun_hours,
+    "ph": ph,
+    "organic": organic,
+    "noise1": noise1,
+    "noise2": noise2,
+})
+y = pd.Series(yield_, name="yield")
+
+X_dev, X_test, y_dev, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+print(f"dev: {len(X_dev)}, test: {len(X_test)}")
+
+
+# ============ Задание 3 ============
+print("\n=== Задание 3: базовая модель и ручная CV ===")
+base = DummyRegressor(strategy="mean").fit(X_dev, y_dev)
+print("Базовая модель на test:")
+for k, v in evaluate(y_test, base.predict(X_test)).items():
+    print(f"  {k} = {v:.4f}")
+
+ols_dev = LinearRegression().fit(X_dev, y_dev)
+mean_rmse, std_rmse, scores = cv_rmse_manual(ols_dev, X_dev, y_dev, 5)
+print(f"OLS ручная 5-fold CV RMSE: mean={mean_rmse:.4f}, std={std_rmse:.4f}")
+print("  по фолдам:", [round(s, 4) for s in scores])
+
+
+# ============ Задание 4 ============
+print("\n=== Задание 4: Ridge через GridSearchCV ===")
+ridge_pipe = Pipeline([
+    ("scale", StandardScaler()),
+    ("regression", Ridge(solver="svd")),
+])
+ridge_grid = {
+    "regression__alpha": [0.01, 0.1, 1.0, 10.0, 100.0],
+}
+gs_ridge = GridSearchCV(
+    ridge_pipe, ridge_grid,
+    cv=KFold(n_splits=5, shuffle=True, random_state=42),
+    scoring="neg_root_mean_squared_error",
+)
+gs_ridge.fit(X_dev, y_dev)
+
+print("best_alpha:", gs_ridge.best_params_)
+print("best_score (neg RMSE):", gs_ridge.best_score_)
+print("\nВсе результаты:")
+res = pd.DataFrame(gs_ridge.cv_results_)
+print(res[["param_regression__alpha", "mean_test_score", "std_test_score"]].to_string(index=False))
+
+
+# ============ Задание 5 ============
+print("\n=== Задание 5: Lasso ===")
+lasso_pipe = Pipeline([
+    ("scale", StandardScaler()),
+    ("regression", Lasso(max_iter=10000)),
+])
+lasso_grid = {"regression__alpha": [0.001, 0.01, 0.1, 1.0]}
+gs_lasso = GridSearchCV(
+    lasso_pipe, lasso_grid,
+    cv=KFold(n_splits=5, shuffle=True, random_state=42),
+    scoring="neg_root_mean_squared_error",
+)
+gs_lasso.fit(X_dev, y_dev)
+
+print("best_alpha:", gs_lasso.best_params_)
+print("best_score:", gs_lasso.best_score_)
+
+best_lasso = gs_lasso.best_estimator_
+coefs = best_lasso.named_steps["regression"].coef_
+n_active = int(np.sum(np.abs(coefs) > 1e-8))
+print(f"Активных коэффициентов: {n_active} из {len(coefs)}")
+print("Коэффициенты:")
+for name, c in zip(X.columns, coefs):
+    print(f"  {name}: {c:.6f}")
+
+
+# ============ Задание 6 ============
+print("\n=== Задание 6: ElasticNet ===")
+en_pipe = Pipeline([
+    ("scale", StandardScaler()),
+    ("regression", ElasticNet(max_iter=10000)),
+])
+en_grid = {
+    "regression__alpha": [0.001, 0.01, 0.1, 1.0],
+    "regression__l1_ratio": [0.1, 0.5, 0.9],
+}
+gs_en = GridSearchCV(
+    en_pipe, en_grid,
+    cv=KFold(n_splits=5, shuffle=True, random_state=42),
+    scoring="neg_root_mean_squared_error",
+)
+gs_en.fit(X_dev, y_dev)
+
+print("best_params:", gs_en.best_params_)
+print("best_score:", gs_en.best_score_)
+
+
+# ============ Задание 7 ============
+print("\n=== Задание 7: сравнение коэффициентов ===")
+ols_scaled = Pipeline([
+    ("scale", StandardScaler()),
+    ("regression", LinearRegression()),
+]).fit(X_dev, y_dev)
+
+models = {
+    "OLS": ols_scaled,
+    "Ridge": gs_ridge.best_estimator_,
+    "Lasso": gs_lasso.best_estimator_,
+    "ElasticNet": gs_en.best_estimator_,
+}
+coef_table = pd.DataFrame({name: m.named_steps["regression"].coef_
+                           for name, m in models.items()},
+                          index=X.columns)
+print(coef_table.round(4).to_string())
+
+
+# ============ Задание 8 ============
+print("\n=== Задание 8: итоговая оценка на test ===")
+for name, model in models.items():
+    pred = model.predict(X_test)
+    print(f"\n{name}:")
+    for k, v in evaluate(y_test, pred).items():
+        print(f"  {k} = {v:.4f}")
+
+best_model = min(
+    models.items(),
+    key=lambda kv: np.sqrt(mean_squared_error(y_test, kv[1].predict(X_test)))
+)[0]
+print(f"\nЛучшая модель на test: {best_model}")
+
+# Траектории коэффициентов Ridge/Lasso
+print("\n=== Траектории коэффициентов ===")
+alphas = np.logspace(-2, 2, 30)
+ridge_coefs = []
+lasso_coefs = []
+for a in alphas:
+    r = Pipeline([("s", StandardScaler()), ("m", Ridge(alpha=a))]).fit(X_dev, y_dev)
+    l = Pipeline([("s", StandardScaler()), ("m", Lasso(alpha=a, max_iter=10000))]).fit(X_dev, y_dev)
+    ridge_coefs.append(r.named_steps["m"].coef_)
+    lasso_coefs.append(l.named_steps["m"].coef_)
+
+fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+for i, name in enumerate(X.columns):
+    axes[0].plot(alphas, np.array(ridge_coefs)[:, i], label=name)
+    axes[1].plot(alphas, np.array(lasso_coefs)[:, i], label=name)
+axes[0].set_xscale("log"); axes[0].set_title("Ridge")
+axes[1].set_xscale("log"); axes[1].set_title("Lasso")
+axes[1].legend(fontsize=7)
+plt.tight_layout()
+plt.savefig("coef_trajectories.png", dpi=100)
+plt.close()
+print("Сохранено: coef_trajectories.png")
